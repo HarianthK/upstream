@@ -2,6 +2,7 @@
 // Run: node scripts/check.mjs <username>   (UPSTREAM_TOKEN=... also exercises the detail pass)
 // --fixture answers from scripts/fixtures/api.js instead of GitHub; --expect / --reject TEXT
 // (repeatable) fail the check unless some pull request's note does, or does not, contain TEXT.
+// --search-status N[:REMAINING] makes the fixture's search answer N; --status TEXT must then be shown.
 import { spawn } from "node:child_process"
 import http from "node:http"
 import { readFileSync } from "node:fs"
@@ -17,7 +18,7 @@ const CHROME = "C:/Users/HARIANTH/AppData/Local/ms-playwright/chromium_headless_
 const args = process.argv.slice(2)
 const flagged = (flag) => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []))
 const fixtureMode = args.includes("--fixture")
-const user = args.find((a, i) => !a.startsWith("--") && !["--expect", "--reject", "--markdown"].includes(args[i - 1])) || "HarianthK"
+const user = args.find((a, i) => !a.startsWith("--") && !["--expect", "--reject", "--markdown", "--search-status", "--status"].includes(args[i - 1])) || "HarianthK"
 const token = fixtureMode ? "fixture" : process.env.UPSTREAM_TOKEN
 const chrome = spawn(CHROME, ["--headless", "--disable-gpu", "--remote-debugging-port=9333", token ? "http://localhost:4177/" : `http://localhost:4177/?user=${user}`], { stdio: "ignore" })
 await new Promise((r) => setTimeout(r, 1500))
@@ -27,10 +28,14 @@ let id = 0
 const send = (method, params = {}) => new Promise((resolve) => { const me = ++id; const on = (e) => { const m = JSON.parse(e.data); if (m.id === me) { ws.removeEventListener("message", on); resolve(m.result) } }; ws.addEventListener("message", on); ws.send(JSON.stringify({ id: me, method, params })) })
 await new Promise((r) => ws.addEventListener("open", r))
 // The page's fetch is replaced with one that answers from the fixture, so nothing reaches GitHub.
-function fakeFetch(data) {
+function fakeFetch(data, refuse) {
   window.fetch = async (url) => {
     const json = (body) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => body })
     const path = new URL(url).pathname
+    if (refuse && path === "/search/issues") {
+      const [code, remaining] = refuse.split(":")
+      return { ok: false, status: Number(code), headers: { get: (h) => (h === "x-ratelimit-remaining" ? remaining ?? null : null) }, json: async () => ({}) }
+    }
     const found = new URL(url).searchParams.get("q")?.includes("type:issue") ? data.issues : data.search
     if (path === "/search/issues") return json({ total_count: found.length, items: found })
     const [, repo, number, part] = path.match(/^\/repos\/([^/]+\/[^/]+)\/(?:pulls|issues)\/(\d+)(?:\/(\w+))?$/)
@@ -47,7 +52,7 @@ await send("Emulation.setTimezoneOverride", { timezoneId: zone })
 if (fixtureMode) {
   const { fixture } = await import("./fixtures/api.js")
   const data = fixture((days) => new Date(Date.now() - days * 86400000).toISOString())
-  await send("Runtime.evaluate", { expression: `(${fakeFetch})(${JSON.stringify(data)})` })
+  await send("Runtime.evaluate", { expression: `(${fakeFetch})(${JSON.stringify(data)}, ${JSON.stringify(flagged("--search-status")[0] ?? null)})` })
 }
 if (token) {
   await send("Runtime.evaluate", { expression: `document.getElementById("token").value = ${JSON.stringify(token)}; document.getElementById("user").value = ${JSON.stringify(user)}; document.getElementById("form").requestSubmit()` })
@@ -60,6 +65,7 @@ console.log(JSON.stringify({ ...out, notes: out.notes.slice(0, fixtureMode ? 10 
 const failed = [
   ...flagged("--expect").filter((t) => !out.notes.some((n) => n.includes(t))).map((t) => `no note contains "${t}"`),
   ...flagged("--reject").filter((t) => out.notes.some((n) => n.includes(t))).map((t) => `a note contains "${t}"`),
+  ...flagged("--status").filter((t) => !out.status.includes(t)).map((t) => `the status line does not contain "${t}"`),
 ]
 // --markdown LINE: the copied ledger must hold that line; {d:N} is the date N days ago, as in the fixture.
 if (flagged("--markdown").length) {

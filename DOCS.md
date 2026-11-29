@@ -196,3 +196,16 @@ hours off UTC, picking the side where the date differs at that moment, and works
 out its `{d:N}` dates in the same zone.
 `node scripts/check.mjs --fixture --markdown "| {d:40} | merged | [#4 Delta fix](https://github.com/owner/delta/pull/4) | merged after 1 day, +9 -3, by dee |"`
 fails before and passes after.
+
+## Saying why GitHub refused the search
+
+A token that was mistyped, expired or revoked makes GitHub answer 401, and
+the page said only "GitHub answered 401." Every 403 was taken for a rate
+limit, so a token blocked by an organisation's single sign-on was told to
+"wait about a few minute(s)", which would never help. Now a 401 says the
+token was turned down. A 403 counts as a rate limit only when GitHub says so,
+with `x-ratelimit-remaining: 0` or a `retry-after` header; any other 403 says
+the search was refused and names single sign-on. The wait reads "a few
+minutes" or "about 1 minute". `check.mjs --search-status N[:REMAINING]` makes
+the fixture's search answer that way, and `--status TEXT` must then appear in
+the status line. The old page fails the 401 case and the plain 403 case.

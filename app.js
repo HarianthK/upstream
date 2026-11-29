@@ -28,11 +28,14 @@ async function page(user, n, token, type) {
   const headers = { Accept: "application/vnd.github+json" }
   if (token) headers.Authorization = `Bearer ${token}`
   const res = await fetch(url, { headers })
-  if (res.status === 403 || res.status === 429) {
+  if (res.status === 401) throw new Error("GitHub turned the token down. It may be mistyped, expired or revoked; check the one in the box below.")
+  // A 403 is a rate limit only when GitHub says so; otherwise waiting would not help.
+  if (res.status === 429 || (res.status === 403 && (res.headers.get("x-ratelimit-remaining") === "0" || res.headers.get("retry-after")))) {
     const reset = Number(res.headers.get("x-ratelimit-reset") || 0) * 1000
-    const wait = reset ? Math.max(1, Math.round((reset - Date.now()) / 60000)) : "a few"
-    throw new Error(`GitHub is asking this browser to wait about ${wait} minute(s). A token in the box below lifts the limit.`)
+    const wait = reset ? `about ${plural(Math.max(1, Math.round((reset - Date.now()) / 60000)), "minute")}` : "a few minutes"
+    throw new Error(`GitHub is asking this browser to wait ${wait}. A token in the box below lifts the limit.`)
   }
+  if (res.status === 403) throw new Error("GitHub refused the search (403). A token for an organisation with single sign-on has to be authorised for it first.")
   if (res.status === 422) throw new Error(`GitHub does not know a user called ${user}.`)
   if (!res.ok) throw new Error(`GitHub answered ${res.status}.`)
   return res.json()
