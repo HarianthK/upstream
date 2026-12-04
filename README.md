@@ -59,6 +59,13 @@ request look fresh. With a token the clock is the last time anyone other than
 the author wrote on it, which is the question that matters: is it waiting on
 them?
 
+## Narrowing the list
+
+The merged, open, stale, your-turn and closed totals can be clicked: the list
+then shows only those pull requests, and a second click shows them all again.
+"Your turn" is the useful one, the pull requests waiting on you, without
+scrolling past every merged one to find them.
+
 ## Issues
 
 Under the projects, the issues the user has opened in repositories they do not
@@ -96,9 +103,19 @@ what it showed; with `UPSTREAM_TOKEN` set it exercises the detail pass too.
 `--expect` and `--reject` make it fail unless a row does, or does not, say
 something, `--markdown LINE` fails unless the copied markdown has that exact
 line (`{d:N}` stands for the date N days ago), so the detail pass can be checked without a token or a network.
+`--only LABEL` clicks that total and fails unless the list shows exactly those
+pull requests, and all of them again after a second click.
 `node scripts/deploy.mjs` deploys to Vercel and then checks that the live site
 is serving exactly the files in this folder.
 
 ## Notes
 
 See [DOCS.md](DOCS.md) for the reasoning behind the choices above.
+
+## Clicking a total
+
+With twenty pull requests across a dozen projects, the two marked "your turn" are somewhere in the scroll. The totals that name a kind of pull request (merged, open, stale, your turn, closed) are now buttons. One click keeps only those rows, drops the projects left with none, and hides the issues, which are not pull requests. A second click, or a new lookup, shows everything again. The totals themselves and the markdown copy always cover the whole record, so narrowing the view never changes what is counted or copied.
+
+A total of 0 stays plain text, since clicking it could only empty the page. The pressed button says so with `aria-pressed`, and its title says what the next click does. `el` gained one branch so an `on...` attribute becomes a listener; before, it would have been written into the markup as text.
+
+`scripts/check.mjs --fixture --only "your turn"` clicks the total, checks that the rows shown are exactly that many and all of that kind, with no issues section and that one button pressed, then clicks again and checks that every pull request is back. The old page fails it with no button to click, and a page that marks the button pressed but does not filter fails on the count.

@@ -10,6 +10,9 @@ const list = document.getElementById("list")
 const copy = document.getElementById("copy")
 // The last result as markdown, kept for the copy button.
 let ledger = ""
+// A total that can be clicked narrows the list to its pull requests; null shows them all.
+const FILTERS = { merged: (p) => p.state === "merged", open: (p) => p.state === "open", stale: (p) => p.stale, "your turn": (p) => p.turn, closed: (p) => p.state === "closed" }
+let only = null
 
 const API = "https://api.github.com/search/issues"
 const PAGE = 100
@@ -173,6 +176,7 @@ function el(tag, attrs = {}, ...children) {
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") node.className = v
     else if (k === "text") node.textContent = v
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v)
     else node.setAttribute(k, v)
   }
   node.append(...children)
@@ -200,16 +204,19 @@ function render(user, prs, issues) {
   const med = median(mergedDays)
   if (med !== null) cards.push([med < 1 ? "same day" : `${Math.round(med)}d`, "median merge"])
   if (prs.some((p) => p.answered !== undefined)) cards.push([prs.filter((p) => p.answered || p.mergedBy).length, "answered"])
-  totals.replaceChildren(...cards.map(([n, label]) => el("div", {}, el("b", { text: String(n) }), el("small", { text: label }))))
+  totals.replaceChildren(...cards.map(([n, label]) => FILTERS[label] && n
+    ? el("button", { type: "button", class: only === label ? "on" : "", "aria-pressed": String(only === label), title: only === label ? "Show them all" : `Show only the ${label} ones`, onclick: () => { only = only === label ? null : label; render(user, prs, issues) } }, el("b", { text: String(n) }), el("small", { text: label }))
+    : el("div", {}, el("b", { text: String(n) }), el("small", { text: label }))))
   totals.hidden = false
 
   // Projects in the order of their newest pull request, and each project's list newest first.
   const repos = [...byRepo.entries()].sort((a, b) => b[1][0].sent - a[1][0].sent)
-  list.replaceChildren(...repos.map(([repo, items]) => {
+    .map(([repo, items]) => [repo, items, only ? items.filter(FILTERS[only]) : items]).filter(([, , shown]) => shown.length)
+  list.replaceChildren(...repos.map(([repo, items, shown]) => {
     const merged = items.filter((p) => p.state === "merged").length
     const summary = `${items.length} sent, ${merged} merged`
     const head = el("h2", {}, el("a", { href: `https://github.com/${repo}`, target: "_blank", rel: "noopener", text: repo }), el("small", { text: summary }))
-    const rows = items.map((p) => el("div", { class: p.turn ? "pr turn" : p.stale ? "pr stale" : "pr" },
+    const rows = shown.map((p) => el("div", { class: p.turn ? "pr turn" : p.stale ? "pr stale" : "pr" },
       el("span", { class: `state ${p.state}`, text: p.state }),
       el("a", { class: "title", href: p.url, target: "_blank", rel: "noopener", text: `#${p.number} ${p.title}` }),
       el("span", { class: "when", text: localDay(p.sent) }),
@@ -217,7 +224,7 @@ function render(user, prs, issues) {
     ))
     return el("section", { class: "repo" }, head, ...rows)
   }))
-  if (issues.length) {
+  if (issues.length && !only) {
     const open = issues.filter((i) => i.state === "open").length
     const head = el("h2", {}, el("span", { text: "Issues opened" }), el("small", { text: `${issues.length} opened, ${open} open` }))
     const rows = issues.map((i) => el("div", { class: "pr issue" },
@@ -238,6 +245,7 @@ async function lookup(user) {
   user = user.trim().replace(/^@/, "")
   if (!user) return
   go.disabled = true
+  only = null
   totals.hidden = true
   copy.hidden = true
   list.replaceChildren()

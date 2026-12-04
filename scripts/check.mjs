@@ -3,6 +3,7 @@
 // --fixture answers from scripts/fixtures/api.js instead of GitHub; --expect / --reject TEXT
 // (repeatable) fail the check unless some pull request's note does, or does not, contain TEXT.
 // --search-status N[:REMAINING] makes the fixture's search answer N; --status TEXT must then be shown.
+// --only LABEL clicks that total: the list must show just those pull requests, and all again on a second click.
 import { spawn } from "node:child_process"
 import http from "node:http"
 import { readFileSync } from "node:fs"
@@ -18,7 +19,7 @@ const CHROME = "C:/Users/HARIANTH/AppData/Local/ms-playwright/chromium_headless_
 const args = process.argv.slice(2)
 const flagged = (flag) => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []))
 const fixtureMode = args.includes("--fixture")
-const user = args.find((a, i) => !a.startsWith("--") && !["--expect", "--reject", "--markdown", "--search-status", "--status"].includes(args[i - 1])) || "HarianthK"
+const user = args.find((a, i) => !a.startsWith("--") && !["--expect", "--reject", "--markdown", "--search-status", "--status", "--only"].includes(args[i - 1])) || "HarianthK"
 const token = fixtureMode ? "fixture" : process.env.UPSTREAM_TOKEN
 const chrome = spawn(CHROME, ["--headless", "--disable-gpu", "--remote-debugging-port=9333", token ? "http://localhost:4177/" : `http://localhost:4177/?user=${user}`], { stdio: "ignore" })
 await new Promise((r) => setTimeout(r, 1500))
@@ -58,7 +59,7 @@ if (token) {
   await send("Runtime.evaluate", { expression: `document.getElementById("token").value = ${JSON.stringify(token)}; document.getElementById("user").value = ${JSON.stringify(user)}; document.getElementById("form").requestSubmit()` })
   await new Promise((r) => setTimeout(r, fixtureMode ? 2000 : 25000))
 } else await new Promise((r) => setTimeout(r, 7000))
-const r = await send("Runtime.evaluate", { expression: `JSON.stringify({ status: document.getElementById("status").textContent, totals: [...document.querySelectorAll("#totals div")].map(d => d.textContent), repos: [...document.querySelectorAll(".repo h2")].map(h => h.textContent).slice(0, 6), first: document.querySelector(".pr")?.textContent,
+const r = await send("Runtime.evaluate", { expression: `JSON.stringify({ status: document.getElementById("status").textContent, totals: [...document.querySelectorAll("#totals > *")].map(d => d.textContent), repos: [...document.querySelectorAll(".repo h2")].map(h => h.textContent).slice(0, 6), first: document.querySelector(".pr")?.textContent,
   notes: [...document.querySelectorAll(".pr .note")].map(n => n.textContent), title: document.title })`, returnByValue: true })
 const out = JSON.parse(r.result.value)
 console.log(JSON.stringify({ ...out, notes: out.notes.slice(0, fixtureMode ? 10 : 6) }, null, 1))
@@ -76,6 +77,20 @@ if (flagged("--markdown").length) {
   for (const want of flagged("--markdown").map((t) => t.replace(/\{d:(\d+)\}/g, (_, n) => day(Number(n))))) {
     if (!md.split("\n").includes(want)) failed.push(`the markdown has no line "${want}"`)
   }
+}
+for (const label of flagged("--only")) {
+  const read = `JSON.stringify({ rows: [...document.querySelectorAll(".pr:not(.issue)")].map(r => ({ state: r.querySelector(".state").textContent, cls: r.className })), issues: !!document.querySelector(".issues"), pressed: [...document.querySelectorAll("#totals button[aria-pressed=true] small")].map(s => s.textContent) })`
+  const click = `[...document.querySelectorAll("#totals button")].find(b => b.querySelector("small").textContent === ${JSON.stringify(label)})?.click()`
+  const total = Number(out.totals.find((t) => t.endsWith(label))?.replace(label, ""))
+  await send("Runtime.evaluate", { expression: click })
+  const on = JSON.parse((await send("Runtime.evaluate", { expression: read, returnByValue: true })).result.value)
+  const fits = { merged: (r) => r.state === "merged", open: (r) => r.state === "open", closed: (r) => r.state === "closed", stale: (r) => r.cls.includes("stale"), "your turn": (r) => r.cls.includes("turn") }[label]
+  console.log(JSON.stringify({ only: label, total, shown: on.rows.length, pressed: on.pressed }))
+  if (!fits || on.rows.length !== total || !on.rows.every(fits) || on.issues || on.pressed.join() !== label) failed.push(`--only ${label}: ${on.rows.length} rows shown for a total of ${total}, pressed ${on.pressed}`)
+  await send("Runtime.evaluate", { expression: click })
+  const off = JSON.parse((await send("Runtime.evaluate", { expression: read, returnByValue: true })).result.value)
+  const sent = Number(out.totals.find((t) => t.endsWith("sent")).replace("sent", ""))
+  if (off.rows.length !== sent || off.pressed.length) failed.push(`--only ${label}, clicked again: ${off.rows.length} rows, not all ${sent}`)
 }
 for (const f of failed) console.error(`check: ${f}`)
 chrome.kill(); server.close(); process.exit(failed.length ? 1 : 0)
