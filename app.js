@@ -101,13 +101,17 @@ async function enrich(prs, token, user) {
   const queue = [...prs]
   const worker = async () => {
     for (let p = queue.shift(); p; p = queue.shift()) {
-      const [pull, comments, reviews] = await Promise.all([
+      // Review points usually arrive as comments on lines of code, which the issue thread does not include.
+      const [pull, thread, reviews, inline, commits] = await Promise.all([
         get(`repos/${p.repo}/pulls/${p.number}`),
         get(`repos/${p.repo}/issues/${p.number}/comments?per_page=100`),
         get(`repos/${p.repo}/pulls/${p.number}/reviews?per_page=100`),
+        get(`repos/${p.repo}/pulls/${p.number}/comments?per_page=100`),
+        get(`repos/${p.repo}/pulls/${p.number}/commits?per_page=100`),
       ])
       if (pull) { p.size = `+${pull.additions} -${pull.deletions}`; p.mergedBy = pull.merged_by?.login ?? null }
       // A refused request (a rate limit, say) is not an empty thread, so nothing is said about replies.
+      const comments = thread && inline && [...thread, ...inline]
       if (!comments || !reviews) { p.unread = true; say(`${++done} of ${plural(prs.length, "pull request")} read in detail`); continue }
       // Bots do not count as a reply; the CLA one has a plain user account, so it is named.
       const isBot = (c) => c.user?.type === "Bot" || /\[bot\]$|^CLAassistant$/i.test(c.user?.login ?? "")
@@ -125,7 +129,9 @@ async function enrich(prs, token, user) {
         p.waiting = Math.max(0, Math.round((Date.now() - last) / DAY))
         // Your turn: somebody else wrote after the author last did. Then the wait is on the
         // author, so it is not stale, however long ago that was.
-        const mine = Math.max(p.sent.getTime(), ...[...(comments || []), ...(reviews || [])].filter((c) => c.user?.login && isAuthor(c)).map(at))
+        // A pushed fix answers a review as well as a comment does; a maintainer's own commit does not.
+        const pushed = (commits || []).filter((c) => c.author?.login && isAuthor({ user: c.author })).map((c) => Date.parse(c.commit.committer.date))
+        const mine = Math.max(p.sent.getTime(), ...pushed, ...[...comments, ...reviews].filter((c) => c.user?.login && isAuthor(c)).map(at))
         const newest = others.reduce((a, c) => (!a || at(c) > at(a) ? c : a), null)
         p.turn = newest && at(newest) > mine ? newest.user.login : null
         p.stale = !p.turn && p.waiting >= STALE_DAYS

@@ -209,3 +209,9 @@ the search was refused and names single sign-on. The wait reads "a few
 minutes" or "about 1 minute". `check.mjs --search-status N[:REMAINING]` makes
 the fixture's search answer that way, and `--status TEXT` must then appear in
 the status line. The old page fails the 401 case and the plain 403 case.
+
+## Review comments and pushed fixes
+
+The detail pass read the conversation thread and the reviews, but not the comments a reviewer leaves on lines of code, which come from a separate endpoint (`pulls/N/comments`, where the thread is `issues/N/comments`). A review bot's or maintainer's points made only there showed as "no reply yet". It also took only a comment as the author's answer, so a pull request where the author pushed the requested fix without writing back stayed "your turn" forever. Now the pass reads the inline comments with the thread, and the commits too: a commit whose GitHub author is the user moves their last-activity date. A maintainer's commit on the branch, merging main into it say, is not the author answering and does not count.
+
+That is five requests per pull request instead of three. The fake fetch in `check.mjs` now tells the two comments endpoints apart and answers commits; kappa's only reply is inline, and on lambda the author pushed after lee's comment and lee then merged main. `node scripts/check.mjs --fixture --expect "kim replied, your turn: kim wrote 3 days ago" --expect "lee replied" --reject "your turn: lee"` passes, and the old page fails both.

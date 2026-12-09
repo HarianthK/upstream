@@ -38,7 +38,7 @@ rate limit; the box for it is on the page, and the token is only ever sent to
 
 Without a token the page uses only the search, because anything more is a
 request per pull request and the unsigned budget is sixty an hour. With a
-token in the box it does a second pass, three requests per pull request, and
+token in the box it does a second pass, five requests per pull request, and
 each row gains its size, who merged it, or who has replied (people only;
 bots and the CLA assistant do not count), with "no reply yet" on the open
 ones nobody has touched. The totals gain an "answered" count: pull requests
@@ -49,6 +49,9 @@ An open pull request where somebody else wrote after the author last did is
 marked "your turn", with who it was and when, and counted at the top. That is
 the one that needs you: a maintainer asking a question or a reviewer asking for
 a change. It is never also marked stale, since the wait is on you, not them.
+Comments left on lines of code count as replies, and a commit you push after
+them counts as your answer, so a review you fixed without writing back is not
+left marked as your turn.
 
 ## Stale
 

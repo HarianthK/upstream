@@ -39,11 +39,12 @@ function fakeFetch(data, refuse) {
     }
     const found = new URL(url).searchParams.get("q")?.includes("type:issue") ? data.issues : data.search
     if (path === "/search/issues") return json({ total_count: found.length, items: found })
-    const [, repo, number, part] = path.match(/^\/repos\/([^/]+\/[^/]+)\/(?:pulls|issues)\/(\d+)(?:\/(\w+))?$/)
+    const [, repo, kind, number, part] = path.match(/^\/repos\/([^/]+\/[^/]+)\/(pulls|issues)\/(\d+)(?:\/(\w+))?$/)
     const pr = data[`${repo}/${number}`]
     if (pr.fail === "network" && part) throw new TypeError("Failed to fetch")
     if (pr.fail && part) return { ok: false, status: 403, headers: { get: () => null }, json: async () => ({}) }
-    return json(part === "comments" ? pr.comments : part === "reviews" ? [] : pr.pull)
+    if (part === "comments") return json(kind === "issues" ? pr.comments : pr.inline ?? [])
+    return json(part === "reviews" ? [] : part === "commits" ? pr.commits ?? [] : pr.pull)
   }
 }
 await new Promise((r) => setTimeout(r, 800))
