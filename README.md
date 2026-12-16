@@ -67,7 +67,8 @@ them?
 The merged, open, stale, your-turn and closed totals can be clicked: the list
 then shows only those pull requests, and a second click shows them all again.
 "Your turn" is the useful one, the pull requests waiting on you, without
-scrolling past every merged one to find them.
+scrolling past every merged one to find them. The address keeps the choice,
+`?user=HarianthK&only=stale`, so a narrowed view can be bookmarked or sent.
 
 ## Issues
 
@@ -107,7 +108,9 @@ what it showed; with `UPSTREAM_TOKEN` set it exercises the detail pass too.
 something, `--markdown LINE` fails unless the copied markdown has that exact
 line (`{d:N}` stands for the date N days ago), so the detail pass can be checked without a token or a network.
 `--only LABEL` clicks that total and fails unless the list shows exactly those
-pull requests, and all of them again after a second click.
+pull requests, and all of them again after a second click, with the address
+following. `--start-only LABEL`, with `--fixture`, opens the page at
+`?only=LABEL` and fails unless it comes up already narrowed.
 `node scripts/deploy.mjs` deploys to Vercel and then checks that the live site
 is serving exactly the files in this folder.
 

@@ -215,3 +215,11 @@ the status line. The old page fails the 401 case and the plain 403 case.
 The detail pass read the conversation thread and the reviews, but not the comments a reviewer leaves on lines of code, which come from a separate endpoint (`pulls/N/comments`, where the thread is `issues/N/comments`). A review bot's or maintainer's points made only there showed as "no reply yet". It also took only a comment as the author's answer, so a pull request where the author pushed the requested fix without writing back stayed "your turn" forever. Now the pass reads the inline comments with the thread, and the commits too: a commit whose GitHub author is the user moves their last-activity date. A maintainer's commit on the branch, merging main into it say, is not the author answering and does not count.
 
 That is five requests per pull request instead of three. The fake fetch in `check.mjs` now tells the two comments endpoints apart and answers commits; kappa's only reply is inline, and on lambda the author pushed after lee's comment and lee then merged main. `node scripts/check.mjs --fixture --expect "kim replied, your turn: kim wrote 3 days ago" --expect "lee replied" --reject "your turn: lee"` passes, and the old page fails both.
+
+## Narrowing from the address
+
+Narrowing was lost on every reload, so the view I wanted each morning, my stale pull requests, took a lookup and a click. A click on a total now writes it into the address with `history.replaceState`, as the username already was, so `?user=X&only=stale` opens narrowed and a second click takes it out again. A label that is not one of the five is ignored.
+
+"Your turn" needs the token pass, and the token is never kept, so a link with `only=your turn` loads with nothing yet marked. Rather than show an empty list, the page shows everything until some pull request fits, and the request stays in the address, so with a token in the box the list narrows when the pass finishes. Typing a new name and pressing the button starts unnarrowed.
+
+`--start-only` loads the fixture before the page's own script, through `Page.addScriptToEvaluateOnNewDocument`, because a page opened with `?user=` looks itself up as it loads. Ignoring `only` when loading and not writing it on a click are each caught.

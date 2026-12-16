@@ -4,6 +4,7 @@
 // (repeatable) fail the check unless some pull request's note does, or does not, contain TEXT.
 // --search-status N[:REMAINING] makes the fixture's search answer N; --status TEXT must then be shown.
 // --only LABEL clicks that total: the list must show just those pull requests, and all again on a second click.
+// --start-only LABEL, with --fixture, opens ?user=USER&only=LABEL and expects the list already narrowed.
 import { spawn } from "node:child_process"
 import http from "node:http"
 import { readFileSync } from "node:fs"
@@ -19,7 +20,7 @@ const CHROME = "C:/Users/HARIANTH/AppData/Local/ms-playwright/chromium_headless_
 const args = process.argv.slice(2)
 const flagged = (flag) => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []))
 const fixtureMode = args.includes("--fixture")
-const user = args.find((a, i) => !a.startsWith("--") && !["--expect", "--reject", "--markdown", "--search-status", "--status", "--only"].includes(args[i - 1])) || "HarianthK"
+const user = args.find((a, i) => !a.startsWith("--") && !["--expect", "--reject", "--markdown", "--search-status", "--status", "--only", "--start-only"].includes(args[i - 1])) || "HarianthK"
 const token = fixtureMode ? "fixture" : process.env.UPSTREAM_TOKEN
 const chrome = spawn(CHROME, ["--headless", "--disable-gpu", "--remote-debugging-port=9333", token ? "http://localhost:4177/" : `http://localhost:4177/?user=${user}`], { stdio: "ignore" })
 await new Promise((r) => setTimeout(r, 1500))
@@ -79,8 +80,8 @@ if (flagged("--markdown").length) {
     if (!md.split("\n").includes(want)) failed.push(`the markdown has no line "${want}"`)
   }
 }
+const read = `JSON.stringify({ rows: [...document.querySelectorAll(".pr:not(.issue)")].map(r => ({ state: r.querySelector(".state").textContent, cls: r.className })), issues: !!document.querySelector(".issues"), pressed: [...document.querySelectorAll("#totals button[aria-pressed=true] small")].map(s => s.textContent), only: new URLSearchParams(location.search).get("only") })`
 for (const label of flagged("--only")) {
-  const read = `JSON.stringify({ rows: [...document.querySelectorAll(".pr:not(.issue)")].map(r => ({ state: r.querySelector(".state").textContent, cls: r.className })), issues: !!document.querySelector(".issues"), pressed: [...document.querySelectorAll("#totals button[aria-pressed=true] small")].map(s => s.textContent) })`
   const click = `[...document.querySelectorAll("#totals button")].find(b => b.querySelector("small").textContent === ${JSON.stringify(label)})?.click()`
   const total = Number(out.totals.find((t) => t.endsWith(label))?.replace(label, ""))
   await send("Runtime.evaluate", { expression: click })
@@ -88,10 +89,25 @@ for (const label of flagged("--only")) {
   const fits = { merged: (r) => r.state === "merged", open: (r) => r.state === "open", closed: (r) => r.state === "closed", stale: (r) => r.cls.includes("stale"), "your turn": (r) => r.cls.includes("turn") }[label]
   console.log(JSON.stringify({ only: label, total, shown: on.rows.length, pressed: on.pressed }))
   if (!fits || on.rows.length !== total || !on.rows.every(fits) || on.issues || on.pressed.join() !== label) failed.push(`--only ${label}: ${on.rows.length} rows shown for a total of ${total}, pressed ${on.pressed}`)
+  if (on.only !== label) failed.push(`--only ${label}: the address says only=${on.only}`)
   await send("Runtime.evaluate", { expression: click })
   const off = JSON.parse((await send("Runtime.evaluate", { expression: read, returnByValue: true })).result.value)
   const sent = Number(out.totals.find((t) => t.endsWith("sent")).replace("sent", ""))
   if (off.rows.length !== sent || off.pressed.length) failed.push(`--only ${label}, clicked again: ${off.rows.length} rows, not all ${sent}`)
+  if (off.only !== null) failed.push(`--only ${label}, clicked again: the address still says only=${off.only}`)
+}
+// The fixture goes in before the page's own script this time, since the page looks itself up as it loads.
+for (const label of flagged("--start-only")) {
+  const { fixture } = await import("./fixtures/api.js")
+  const data = fixture((days) => new Date(Date.now() - days * 86400000).toISOString())
+  await send("Page.enable")
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `(${fakeFetch})(${JSON.stringify(data)}, null)` })
+  await send("Page.navigate", { url: `http://localhost:4177/?user=${encodeURIComponent(user)}&only=${encodeURIComponent(label)}` })
+  await new Promise((r) => setTimeout(r, 2500))
+  const at = JSON.parse((await send("Runtime.evaluate", { expression: read, returnByValue: true })).result.value)
+  const states = { merged: "merged", open: "open", closed: "closed" }
+  console.log(JSON.stringify({ startOnly: label, shown: at.rows.length, pressed: at.pressed, only: at.only }))
+  if (!at.rows.length || at.pressed.join() !== label || at.issues || !at.rows.every((r) => (states[label] ? r.state === states[label] : r.cls.includes(label)))) failed.push(`--start-only ${label}: ${at.rows.length} rows, pressed ${at.pressed}`)
 }
 for (const f of failed) console.error(`check: ${f}`)
 chrome.kill(); server.close(); process.exit(failed.length ? 1 : 0)

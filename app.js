@@ -13,6 +13,8 @@ let ledger = ""
 // A total that can be clicked narrows the list to its pull requests; null shows them all.
 const FILTERS = { merged: (p) => p.state === "merged", open: (p) => p.state === "open", stale: (p) => p.stale, "your turn": (p) => p.turn, closed: (p) => p.state === "closed" }
 let only = null
+// The address carries the narrowing too, so ?user=X&only=stale is a view to bookmark.
+const address = (user) => "?" + new URLSearchParams(only ? { user, only } : { user })
 
 const API = "https://api.github.com/search/issues"
 const PAGE = 100
@@ -190,6 +192,8 @@ function el(tag, attrs = {}, ...children) {
 }
 
 function render(user, prs, issues) {
+  // A narrowing none of the list fits yet, your turn before the token pass say, shows them all.
+  const active = only && prs.some(FILTERS[only]) ? only : null
   const byRepo = new Map()
   for (const pr of prs) {
     if (!byRepo.has(pr.repo)) byRepo.set(pr.repo, [])
@@ -211,13 +215,13 @@ function render(user, prs, issues) {
   if (med !== null) cards.push([med < 1 ? "same day" : `${Math.round(med)}d`, "median merge"])
   if (prs.some((p) => p.answered !== undefined)) cards.push([prs.filter((p) => p.answered || p.mergedBy).length, "answered"])
   totals.replaceChildren(...cards.map(([n, label]) => FILTERS[label] && n
-    ? el("button", { type: "button", class: only === label ? "on" : "", "aria-pressed": String(only === label), title: only === label ? "Show them all" : `Show only the ${label} ones`, onclick: () => { only = only === label ? null : label; render(user, prs, issues) } }, el("b", { text: String(n) }), el("small", { text: label }))
+    ? el("button", { type: "button", class: active === label ? "on" : "", "aria-pressed": String(active === label), title: active === label ? "Show them all" : `Show only the ${label} ones`, onclick: () => { only = active === label ? null : label; history.replaceState(null, "", address(user)); render(user, prs, issues) } }, el("b", { text: String(n) }), el("small", { text: label }))
     : el("div", {}, el("b", { text: String(n) }), el("small", { text: label }))))
   totals.hidden = false
 
   // Projects in the order of their newest pull request, and each project's list newest first.
   const repos = [...byRepo.entries()].sort((a, b) => b[1][0].sent - a[1][0].sent)
-    .map(([repo, items]) => [repo, items, only ? items.filter(FILTERS[only]) : items]).filter(([, , shown]) => shown.length)
+    .map(([repo, items]) => [repo, items, active ? items.filter(FILTERS[active]) : items]).filter(([, , shown]) => shown.length)
   list.replaceChildren(...repos.map(([repo, items, shown]) => {
     const merged = items.filter((p) => p.state === "merged").length
     const summary = `${items.length} sent, ${merged} merged`
@@ -230,7 +234,7 @@ function render(user, prs, issues) {
     ))
     return el("section", { class: "repo" }, head, ...rows)
   }))
-  if (issues.length && !only) {
+  if (issues.length && !active) {
     const open = issues.filter((i) => i.state === "open").length
     const head = el("h2", {}, el("span", { text: "Issues opened" }), el("small", { text: `${issues.length} opened, ${open} open` }))
     const rows = issues.map((i) => el("div", { class: "pr issue" },
@@ -247,11 +251,11 @@ function render(user, prs, issues) {
   say(prs.length ? `${user} has sent ${plural(prs.length, "pull request")} to ${plural(byRepo.size, "project")} they do not own${opened}.` : `${user} has not sent any pull requests to other people's projects${opened}.`)
 }
 
-async function lookup(user) {
+async function lookup(user, narrow = null) {
   user = user.trim().replace(/^@/, "")
   if (!user) return
   go.disabled = true
-  only = null
+  only = FILTERS[narrow] ? narrow : null
   totals.hidden = true
   copy.hidden = true
   list.replaceChildren()
@@ -261,7 +265,7 @@ async function lookup(user) {
     const prs = (await fetchAll(user, token)).map(describe)
     const issues = (await fetchAll(user, token, "issue")).map(describeIssue)
     render(user, prs, issues)
-    history.replaceState(null, "", `?user=${encodeURIComponent(user)}`)
+    history.replaceState(null, "", address(user))
     document.title = `Upstream: ${user}`
     if (token && prs.length) {
       const summary = status.textContent
@@ -294,8 +298,8 @@ form.addEventListener("submit", (event) => {
   lookup(userBox.value)
 })
 
-const asked = new URLSearchParams(location.search).get("user")
+const params = new URLSearchParams(location.search), asked = params.get("user")
 if (asked) {
   userBox.value = asked
-  lookup(asked)
+  lookup(asked, params.get("only"))
 }
