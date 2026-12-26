@@ -30,7 +30,7 @@ there is no server of mine in between.
 
 Two limits come with that. GitHub allows ten unsigned searches a minute and
 stops any search at a thousand results, so a very busy account is cut off at
-its newest thousand. A fine-grained token with no permissions at all lifts the
+its newest thousand, and the status line says so when that happens. A fine-grained token with no permissions at all lifts the
 rate limit; the box for it is on the page, and the token is only ever sent to
 `api.github.com`.
 

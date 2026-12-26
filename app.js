@@ -13,6 +13,8 @@ let ledger = ""
 // A total that can be clicked narrows the list to its pull requests; null shows them all.
 const FILTERS = { merged: (p) => p.state === "merged", open: (p) => p.state === "open", stale: (p) => p.stale, "your turn": (p) => p.turn, closed: (p) => p.state === "closed" }
 let only = null
+// Said after the status line when GitHub's thousand-result cap hid some of the pull requests.
+let cut = ""
 // The address carries the narrowing too, so ?user=X&only=stale is a view to bookmark.
 const address = (user) => "?" + new URLSearchParams(only ? { user, only } : { user })
 
@@ -52,9 +54,11 @@ async function fetchAll(user, token, type = "pr") {
   for (let n = 1; n <= 10; n++) {
     const data = await page(user, n, token, type)
     items.push(...data.items)
+    items.total = data.total_count
     say(`${items.length} of ${data.total_count} ${type === "pr" ? "pull requests" : "issues"} read`)
     if (items.length >= data.total_count || data.items.length < PAGE) break
   }
+  items.total = Math.max(items.length, items.total ?? 0)
   return items
 }
 
@@ -248,7 +252,7 @@ function render(user, prs, issues) {
   ledger = markdown(user, prs, issues)
   copy.hidden = !prs.length && !issues.length
   const opened = issues.length ? ` and opened ${plural(issues.length, "issue")}` : ""
-  say(prs.length ? `${user} has sent ${plural(prs.length, "pull request")} to ${plural(byRepo.size, "project")} they do not own${opened}.` : `${user} has not sent any pull requests to other people's projects${opened}.`)
+  say(prs.length ? `${user} has sent ${plural(prs.length, "pull request")} to ${plural(byRepo.size, "project")} they do not own${opened}.${cut}` : `${user} has not sent any pull requests to other people's projects${opened}.`)
 }
 
 async function lookup(user, narrow = null) {
@@ -262,7 +266,9 @@ async function lookup(user, narrow = null) {
   say("asking GitHub")
   try {
     const token = tokenBox.value.trim()
-    const prs = (await fetchAll(user, token)).map(describe)
+    const found = await fetchAll(user, token)
+    cut = found.total > found.length ? ` GitHub only returns the newest ${found.length} of ${found.total}, so older ones are missing.` : ""
+    const prs = found.map(describe)
     const issues = (await fetchAll(user, token, "issue")).map(describeIssue)
     render(user, prs, issues)
     history.replaceState(null, "", address(user))

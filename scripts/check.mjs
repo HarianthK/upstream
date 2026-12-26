@@ -3,6 +3,7 @@
 // --fixture answers from scripts/fixtures/api.js instead of GitHub; --expect / --reject TEXT
 // (repeatable) fail the check unless some pull request's note does, or does not, contain TEXT.
 // --search-status N[:REMAINING] makes the fixture's search answer N; --status TEXT must then be shown.
+// --search-total N makes the fixture search claim N results, more than it returns, as GitHub does past a thousand.
 // --only LABEL clicks that total: the list must show just those pull requests, and all again on a second click.
 // --start-only LABEL, with --fixture, opens ?user=USER&only=LABEL and expects the list already narrowed.
 import { spawn } from "node:child_process"
@@ -16,13 +17,13 @@ const server = http.createServer((req, res) => {
   try { res.setHeader("content-type", file.endsWith(".js") ? "text/javascript" : "text/html"); res.end(readFileSync(ROOT + file)) }
   catch { res.statusCode = 404; res.end() }
 }).listen(4177)
-const CHROME = "C:/Users/HARIANTH/AppData/Local/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-win64/chrome-headless-shell.exe"
+const CHROME = process.env.CHROME || "C:/Users/HARIANTH/AppData/Local/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-win64/chrome-headless-shell.exe"
 const args = process.argv.slice(2)
 const flagged = (flag) => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []))
 const fixtureMode = args.includes("--fixture")
-const user = args.find((a, i) => !a.startsWith("--") && !["--expect", "--reject", "--markdown", "--search-status", "--status", "--only", "--start-only"].includes(args[i - 1])) || "HarianthK"
+const user = args.find((a, i) => !a.startsWith("--") && !["--expect", "--reject", "--markdown", "--search-status", "--search-total", "--status", "--only", "--start-only"].includes(args[i - 1])) || "HarianthK"
 const token = fixtureMode ? "fixture" : process.env.UPSTREAM_TOKEN
-const chrome = spawn(CHROME, ["--headless", "--disable-gpu", "--remote-debugging-port=9333", token ? "http://localhost:4177/" : `http://localhost:4177/?user=${user}`], { stdio: "ignore" })
+const chrome = spawn(CHROME, ["--headless", "--no-sandbox", "--disable-gpu", "--remote-debugging-port=9333", token ? "http://localhost:4177/" : `http://localhost:4177/?user=${user}`], { stdio: "ignore" })
 await new Promise((r) => setTimeout(r, 1500))
 const targets = await (await fetch("http://localhost:9333/json")).json()
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl)
@@ -30,7 +31,7 @@ let id = 0
 const send = (method, params = {}) => new Promise((resolve) => { const me = ++id; const on = (e) => { const m = JSON.parse(e.data); if (m.id === me) { ws.removeEventListener("message", on); resolve(m.result) } }; ws.addEventListener("message", on); ws.send(JSON.stringify({ id: me, method, params })) })
 await new Promise((r) => ws.addEventListener("open", r))
 // The page's fetch is replaced with one that answers from the fixture, so nothing reaches GitHub.
-function fakeFetch(data, refuse) {
+function fakeFetch(data, refuse, total = 0) {
   window.fetch = async (url) => {
     const json = (body) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => body })
     const path = new URL(url).pathname
@@ -39,7 +40,7 @@ function fakeFetch(data, refuse) {
       return { ok: false, status: Number(code), headers: { get: (h) => (h === "x-ratelimit-remaining" ? remaining ?? null : null) }, json: async () => ({}) }
     }
     const found = new URL(url).searchParams.get("q")?.includes("type:issue") ? data.issues : data.search
-    if (path === "/search/issues") return json({ total_count: found.length, items: found })
+    if (path === "/search/issues") return json({ total_count: Math.max(total, found.length), items: found })
     const [, repo, kind, number, part] = path.match(/^\/repos\/([^/]+\/[^/]+)\/(pulls|issues)\/(\d+)(?:\/(\w+))?$/)
     const pr = data[`${repo}/${number}`]
     if (pr.fail === "network" && part) throw new TypeError("Failed to fetch")
@@ -55,7 +56,7 @@ await send("Emulation.setTimezoneOverride", { timezoneId: zone })
 if (fixtureMode) {
   const { fixture } = await import("./fixtures/api.js")
   const data = fixture((days) => new Date(Date.now() - days * 86400000).toISOString())
-  await send("Runtime.evaluate", { expression: `(${fakeFetch})(${JSON.stringify(data)}, ${JSON.stringify(flagged("--search-status")[0] ?? null)})` })
+  await send("Runtime.evaluate", { expression: `(${fakeFetch})(${JSON.stringify(data)}, ${JSON.stringify(flagged("--search-status")[0] ?? null)}, ${Number(flagged("--search-total")[0] ?? 0)})` })
 }
 if (token) {
   await send("Runtime.evaluate", { expression: `document.getElementById("token").value = ${JSON.stringify(token)}; document.getElementById("user").value = ${JSON.stringify(user)}; document.getElementById("form").requestSubmit()` })

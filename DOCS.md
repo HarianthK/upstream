@@ -223,3 +223,17 @@ Narrowing was lost on every reload, so the view I wanted each morning, my stale 
 "Your turn" needs the token pass, and the token is never kept, so a link with `only=your turn` loads with nothing yet marked. Rather than show an empty list, the page shows everything until some pull request fits, and the request stays in the address, so with a token in the box the list narrows when the pass finishes. Typing a new name and pressing the button starts unnarrowed.
 
 `--start-only` loads the fixture before the page's own script, through `Page.addScriptToEvaluateOnNewDocument`, because a page opened with `?user=` looks itself up as it loads. Ignoring `only` when loading and not writing it on a click are each caught.
+
+## Saying when the thousand-result cap cut the list
+
+GitHub's search answers at most a thousand results however many match, and
+`total_count` still reports the real number. The page read only the items, so
+someone with twelve hundred pull requests saw "has sent 1000 pull requests" as
+if that were all of them, and every total was quietly short. `fetchAll` now
+keeps `total_count`, and when it is larger than what came back the status line
+adds "GitHub only returns the newest 1000 of 1200, so older ones are missing."
+
+`check.mjs --search-total N` makes the fixture's search claim N results while
+returning its usual few. `--search-total 1500 --status "newest 9 of 1500, so older ones are missing"`
+passes; replacing the comparison so the notice never appears fails it. The
+script also reads the browser path from `CHROME` now and passes `--no-sandbox`.
