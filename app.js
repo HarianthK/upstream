@@ -269,7 +269,9 @@ async function lookup(user, narrow = null) {
     const found = await fetchAll(user, token)
     cut = found.total > found.length ? ` GitHub only returns the newest ${found.length} of ${found.total}, so older ones are missing.` : ""
     const prs = found.map(describe)
-    const issues = (await fetchAll(user, token, "issue")).map(describeIssue)
+    const issueList = await fetchAll(user, token, "issue")
+    if (issueList.total > issueList.length) cut += ` GitHub only returns the newest ${issueList.length} of ${issueList.total} issues, so older ones are missing.`
+    const issues = issueList.map(describeIssue)
     render(user, prs, issues)
     history.replaceState(null, "", address(user))
     document.title = `Upstream: ${user}`

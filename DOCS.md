@@ -237,3 +237,9 @@ adds "GitHub only returns the newest 1000 of 1200, so older ones are missing."
 returning its usual few. `--search-total 1500 --status "newest 9 of 1500, so older ones are missing"`
 passes; replacing the comparison so the notice never appears fails it. The
 script also reads the browser path from `CHROME` now and passes `--no-sandbox`.
+
+## The cap on issues too
+
+The thousand-result notice only looked at the pull request search. The issues come from a second search with the same cap, and someone with twelve hundred issues was shown all of them as the first thousand with no word that the rest were missing. The status line now adds "GitHub only returns the newest 1000 of 1200 issues, so older ones are missing." after the pull request notice, when either search was cut.
+
+`check.mjs --fixture --search-total 1500 --status "of 1500 issues, so older ones are missing"` passes. It fails on the old page, which never read the issue search's total, and it fails on a page that shows the notice without a cap, since the run without `--search-total` is then expected to lack it.
